@@ -1,7 +1,7 @@
 {
   "name": "docx-generator-hono",
   "version": "1.0.0",
-  "description": "DOCX document generator API built with Hono and easy-template-x",
+  "description": "PDF document generator API built with Hono and pdf-lib",
   "main": "dist/index.js",
   "scripts": {
     "dev": "ts-node src/index.ts",
@@ -12,7 +12,8 @@
   },
   "keywords": [
     "hono",
-    "docx",
+    "pdf",
+    "pdf-lib",
     "document-generator",
     "api",
     "typescript"
@@ -22,8 +23,8 @@
   "type": "commonjs",
   "dependencies": {
     "@hono/node-server": "^1.19.6",
-    "easy-template-x": "^7.0.2",
-    "hono": "^4.10.7"
+    "hono": "^4.10.7",
+    "pdf-lib": "^1.17.1"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

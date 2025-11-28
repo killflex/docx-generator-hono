@@ -1,8 +1,12 @@
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
-import { TemplateHandler } from "easy-template-x";
+import { PDFDocument } from "pdf-lib";
+import { cors } from "hono/cors";
 
 const app = new Hono();
+
+// CORS Middleware
+app.use("*", cors());
 
 // Middleware Logging
 app.use("*", async (c, next) => {
@@ -15,19 +19,15 @@ app.use("*", async (c, next) => {
   );
 });
 
-// API Generate DOCX
+// API Generate PDF
 app.post("/generate-doc", async (c) => {
   try {
     const formData = await c.req.formData();
 
     // Validasi file
     const file = formData.get("templateFile") as File;
-    if (
-      !file ||
-      file.type !==
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    ) {
-      return c.json({ error: "File template wajib DOCX!" }, 400);
+    if (!file || file.type !== "application/pdf") {
+      return c.json({ error: "File template wajib PDF!" }, 400);
     }
 
     // Ambil dan validasi data
@@ -51,14 +51,52 @@ app.post("/generate-doc", async (c) => {
       }
     }
 
-    // Baca file template
-    const buffer = Buffer.from(await file.arrayBuffer());
+    // Baca file template PDF
+    const arrayBuffer = await file.arrayBuffer();
+    const pdfDoc = await PDFDocument.load(arrayBuffer);
 
-    // Generate DOCX
-    const handler = new TemplateHandler();
-    const output = await handler.process(buffer, parsedData);
+    // Get form dari PDF
+    const form = pdfDoc.getForm();
+    const fields = form.getFields();
 
-    console.log(" Dokumen berhasil digenerate:", parsedData.name);
+    console.log(`📋 Found ${fields.length} form fields in template`);
+
+    // Fill form fields dengan data yang dikirim
+    for (const [key, value] of Object.entries(parsedData)) {
+      try {
+        const field = form.getField(key);
+        const fieldType = field.constructor.name;
+
+        if (fieldType === "PDFTextField") {
+          form.getTextField(key).setText(String(value));
+          console.log(`✓ Filled text field: ${key} = ${value}`);
+        } else if (fieldType === "PDFCheckBox") {
+          if (value === true || value === "true" || value === 1) {
+            form.getCheckBox(key).check();
+            console.log(`✓ Checked checkbox: ${key}`);
+          } else {
+            form.getCheckBox(key).uncheck();
+            console.log(`✓ Unchecked checkbox: ${key}`);
+          }
+        } else if (fieldType === "PDFDropdown") {
+          form.getDropdown(key).select(String(value));
+          console.log(`✓ Selected dropdown: ${key} = ${value}`);
+        } else if (fieldType === "PDFRadioGroup") {
+          form.getRadioGroup(key).select(String(value));
+          console.log(`✓ Selected radio: ${key} = ${value}`);
+        }
+      } catch (error) {
+        console.warn(`⚠ Field '${key}' not found in PDF template, skipping...`);
+      }
+    }
+
+    // Flatten form (membuat field tidak bisa diedit lagi)
+    form.flatten();
+
+    // Generate PDF
+    const output = await pdfDoc.save();
+
+    console.log("✅ Dokumen PDF berhasil digenerate:", parsedData.name);
 
     const stream = new ReadableStream({
       start(controller) {
@@ -69,14 +107,13 @@ app.post("/generate-doc", async (c) => {
 
     return new Response(stream, {
       headers: {
-        "Content-Type":
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "Content-Disposition": "attachment; filename=output.docx",
+        "Content-Type": "application/pdf",
+        "Content-Disposition": "attachment; filename=output.pdf",
       },
     });
   } catch (error) {
-    console.error("Error:", error);
-    return c.json({ error: "Gagal generate dokumen" }, 500);
+    console.error("❌ Error:", error);
+    return c.json({ error: "Gagal generate dokumen PDF" }, 500);
   }
 });
 
