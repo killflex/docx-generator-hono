@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { TemplateHandler } from "easy-template-x";
+import { convertToPDF } from "soffice";
+import { writeFile, unlink, readFile, mkdir } from "fs/promises";
+import { join } from "path";
 
 const app = new Hono();
 
@@ -15,7 +18,7 @@ app.use("*", async (c, next) => {
   );
 });
 
-// API Generate DOCX
+// API Generate PDF (converted from DOCX)
 app.post("/generate-doc", async (c) => {
   try {
     const formData = await c.req.formData();
@@ -58,20 +61,46 @@ app.post("/generate-doc", async (c) => {
     const handler = new TemplateHandler();
     const output = await handler.process(buffer, parsedData);
 
-    console.log(" Dokumen berhasil digenerate:", parsedData.name);
+    // Save DOCX to temporary file
+    const tempDir = join(process.cwd(), "temp");
+    const timestamp = Date.now();
+    const tempDocxPath = join(tempDir, `temp_${timestamp}.docx`);
+    
+    // Create temp directory if it doesn't exist
+    try {
+      await writeFile(tempDocxPath, output);
+    } catch (err: any) {
+      if (err.code === "ENOENT") {
+        await mkdir(tempDir, { recursive: true });
+        await writeFile(tempDocxPath, output);
+      } else {
+        throw err;
+      }
+    }
+
+    // Convert DOCX to PDF
+    const pdfPath = await convertToPDF(tempDocxPath);
+    
+    // Read the PDF file
+    const pdfBuffer = await readFile(pdfPath);
+
+    // Clean up temporary files
+    await unlink(tempDocxPath).catch(() => {});
+    await unlink(pdfPath).catch(() => {});
+
+    console.log("✅ Dokumen berhasil digenerate dan dikonversi ke PDF:", parsedData.name);
 
     const stream = new ReadableStream({
       start(controller) {
-        controller.enqueue(output);
+        controller.enqueue(pdfBuffer);
         controller.close();
       },
     });
 
     return new Response(stream, {
       headers: {
-        "Content-Type":
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "Content-Disposition": "attachment; filename=output.docx",
+        "Content-Type": "application/pdf",
+        "Content-Disposition": "attachment; filename=output.pdf",
       },
     });
   } catch (error) {
